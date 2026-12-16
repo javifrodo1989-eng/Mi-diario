@@ -1335,13 +1335,20 @@ async function syncToCloud(showMsg=true){
         try{allData[k.slice(3)]=JSON.parse(localStorage.getItem(k));}catch{}
       }
     }
+    const body=JSON.stringify({diary:allData,updated:new Date().toISOString()});
+    // El resumen del widget va aparte: funciona aunque falle el bin principal.
+    let wErr='';
+    try{await syncWidgetBin(apiKey,allData);}catch(e){wErr=e.message;}
     const res=await fetch(`${JSONBIN_URL}/${binId}`,{
       method:'PUT',
-      headers:{'Content-Type':'application/json','X-Master-Key':apiKey,'X-Bin-Private':'false'},
-      body:JSON.stringify({diary:allData,updated:new Date().toISOString()})
+      headers:{'Content-Type':'application/json','X-Master-Key':apiKey},
+      body
     });
-    if(!res.ok) throw new Error('HTTP '+res.status);
-    try{await syncWidgetBin(apiKey,allData);}catch(e){console.warn('Widget bin',e);}
+    if(!res.ok){
+      let msg='';try{msg=(await res.json()).message||'';}catch{}
+      throw new Error('HTTP '+res.status+(msg?' — '+msg:'')+' · tamaño '+Math.round(body.length/1024)+' KB'+(wErr?' · widget: '+wErr:' · widget OK'));
+    }
+    if(wErr) throw new Error('Diario OK, widget: '+wErr);
     setSyncStatus('✓ Sincronizado correctamente','ok');
     if(showMsg) toast('☁️ Datos en la nube actualizados');
   }catch(e){
@@ -1379,12 +1386,12 @@ async function syncWidgetBin(apiKey,allData){
     const r=await fetch(`${JSONBIN_URL}/${wid}`,{method:'PUT',
       headers:{'Content-Type':'application/json','X-Master-Key':apiKey},body});
     if(r.ok){showWidgetBinId();return;}
-    if(r.status!==404) throw new Error('HTTP '+r.status);
+    if(r.status!==404){let m='';try{m=(await r.json()).message||'';}catch{} throw new Error('HTTP '+r.status+(m?' — '+m:''));}
   }
   const r=await fetch(JSONBIN_URL,{method:'POST',
     headers:{'Content-Type':'application/json','X-Master-Key':apiKey,
       'X-Bin-Private':'false','X-Bin-Name':'mi-diario-widget'},body});
-  if(!r.ok) throw new Error('HTTP '+r.status);
+  if(!r.ok){let m='';try{m=(await r.json()).message||'';}catch{} throw new Error('HTTP '+r.status+(m?' — '+m:''));}
   const j=await r.json();
   localStorage.setItem('cfg_widgetBinId',j.metadata.id);
   showWidgetBinId();
