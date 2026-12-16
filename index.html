@@ -719,6 +719,11 @@ hr.dv{border:none;border-top:1px solid var(--brd);}
       <button class="btn-sync" id="btnSyncNow">☁️ Sincronizar datos ahora</button>
 
       <div class="settings-field">
+        <div class="settings-lbl" style="margin-bottom:6px;">📱 ID del widget de Claude</div>
+        <div class="widget-code-box" id="widgetBinBox" style="user-select:all;-webkit-user-select:all;">Sincroniza una vez para crearlo</div>
+      </div>
+
+      <div class="settings-field">
         <div class="settings-lbl" style="margin-bottom:6px;">📲 Código para Scriptable</div>
         <div class="widget-code-box" id="widgetCodeBox">Configura el Bin ID primero</div>
         <button class="settings-save" id="btnCopyCode" style="margin-top:6px;background:var(--s3);border:1px solid var(--brd);color:var(--tdim);">
@@ -1336,12 +1341,58 @@ async function syncToCloud(showMsg=true){
       body:JSON.stringify({diary:allData,updated:new Date().toISOString()})
     });
     if(!res.ok) throw new Error('HTTP '+res.status);
+    try{await syncWidgetBin(apiKey,allData);}catch(e){console.warn('Widget bin',e);}
     setSyncStatus('✓ Sincronizado correctamente','ok');
     if(showMsg) toast('☁️ Datos en la nube actualizados');
   }catch(e){
     setSyncStatus('Error al sincronizar: '+e.message,'err');
     if(showMsg) toast('❌ Error de sincronización');
   }
+}
+
+// ─── RESUMEN PÚBLICO PARA EL WIDGET (sin notas) ───
+// Sube a un bin público aparte los días de -7 a +14 respecto a hoy.
+function buildWidgetSummary(allData){
+  const pad=n=>String(n).padStart(2,'0');
+  const days={};
+  const base=new Date();
+  for(let off=-7;off<=14;off++){
+    const d=new Date(base.getFullYear(),base.getMonth(),base.getDate()+off);
+    const k=`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+    const v=allData[k];
+    if(!v||typeof v!=='object') continue;
+    days[k]={
+      shift:v.shiftType||'',shiftIn:v.shiftIn||'',shiftOut:v.shiftOut||'',
+      gymIn:v.gymIn||'',gymOut:v.gymOut||'',gymNote:v.gymNote||'',
+      breakfast:v.breakfast||'',midmorn:v.midmorn||'',lunch:v.lunch||'',
+      snack:v.snack||'',dinner:v.dinner||'',
+      wake:v.wake||'',sleep:v.sleep||'',mood:v.mood||0,
+      tasks:(v.tasks||[]).map(t=>({text:t.text||'',done:!!t.done,from:t.timeFrom||'',to:t.timeTo||''})),
+    };
+  }
+  return {updated:new Date().toISOString(),days};
+}
+async function syncWidgetBin(apiKey,allData){
+  const body=JSON.stringify(buildWidgetSummary(allData));
+  let wid=localStorage.getItem('cfg_widgetBinId');
+  if(wid){
+    const r=await fetch(`${JSONBIN_URL}/${wid}`,{method:'PUT',
+      headers:{'Content-Type':'application/json','X-Master-Key':apiKey},body});
+    if(r.ok){showWidgetBinId();return;}
+    if(r.status!==404) throw new Error('HTTP '+r.status);
+  }
+  const r=await fetch(JSONBIN_URL,{method:'POST',
+    headers:{'Content-Type':'application/json','X-Master-Key':apiKey,
+      'X-Bin-Private':'false','X-Bin-Name':'mi-diario-widget'},body});
+  if(!r.ok) throw new Error('HTTP '+r.status);
+  const j=await r.json();
+  localStorage.setItem('cfg_widgetBinId',j.metadata.id);
+  showWidgetBinId();
+}
+function showWidgetBinId(){
+  const el=document.getElementById('widgetBinBox');
+  const wid=localStorage.getItem('cfg_widgetBinId');
+  if(el) el.textContent=wid||'Sincroniza una vez para crearlo';
 }
 
 function setSyncStatus(msg,type){
@@ -1408,6 +1459,7 @@ function openSettings(){
   document.getElementById('cfgApiKey').value=localStorage.getItem('cfg_apiKey')||'';
   document.getElementById('cfgBinId').value=localStorage.getItem('cfg_binId')||'';
   updateWidgetCodeBox();
+  showWidgetBinId();
   document.getElementById('settingsOverlay').classList.add('open');
 }
 function closeSettings(){
